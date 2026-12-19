@@ -1,4 +1,8 @@
 
+# Node.js / Frontend
+node_modules/
+dist/
+
 # Python cache
 __pycache__/
 *.py[cod]
@@ -9,6 +13,7 @@ venv/
 
 # Environment secrets
 .env
+.env.local
 
 # Generated breach reports
 backend/breach_detection/incident_report.json
