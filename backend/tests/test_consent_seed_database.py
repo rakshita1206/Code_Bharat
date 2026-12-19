@@ -1,6 +1,7 @@
 
 import shutil
 from pathlib import Path
+from backend.services.consent_factory import create_consent_service
 
 import pytest
 
@@ -193,3 +194,63 @@ def test_original_seed_table_counts_are_preserved(
         "user_402",
         ConsentPurpose.MARKETING_SMS,
     ).status == ConsentStatus.GRANTED
+def test_factory_works_with_seed_database_copy(seed_repository):
+    repository, engine, original_counts = seed_repository
+
+    # Build the service using the existing test database engine.
+    service = create_consent_service(engine)
+
+    # Initially, marketing consent must be denied.
+    initial = service.check_consent(
+        "user_402",
+        ConsentPurpose.MARKETING_SMS,
+    )
+
+    assert initial.allowed is False
+    assert initial.status == ConsentStatus.NEVER_ASKED
+
+    # Grant marketing consent.
+    service.grant(
+        GrantConsentRequest(
+            user_id="user_402",
+            purpose=ConsentPurpose.MARKETING_SMS,
+            fields=["phone"],
+        )
+    )
+
+    assert service.check_consent(
+        "user_402",
+        ConsentPurpose.MARKETING_SMS,
+    ).allowed is True
+
+    # Withdraw marketing consent.
+    service.withdraw(
+        WithdrawConsentRequest(
+            user_id="user_402",
+            purpose=ConsentPurpose.MARKETING_SMS,
+        )
+    )
+
+    assert service.check_consent(
+        "user_402",
+        ConsentPurpose.MARKETING_SMS,
+    ).allowed is False
+
+    # Verify audit history.
+    history = repository.get_audit_history("user_402")
+
+    assert len(history) == 2
+    assert history[0]["action"] == "GRANTED"
+    assert history[1]["action"] == "WITHDRAWN"
+    assert repository.verify_audit_chain() is True
+
+    # Verify original seed table counts are unchanged.
+    with engine.connect() as connection:
+        current_counts = {
+            table: connection.execute(
+                text(f"SELECT COUNT(*) FROM {table}")
+            ).scalar_one()
+            for table in SEED_TABLES
+        }
+
+    assert current_counts == original_counts
