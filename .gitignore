@@ -1,4 +1,28 @@
+
+# Node.js / Frontend
 node_modules/
 dist/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+venv/
+.venv/
+
+# Environment secrets
 .env
 .env.local
+
+# Generated breach reports
+backend/breach_detection/incident_report.json
+backend/breach_detection/alerts.json
+
+# Python generated files
+*.log
+
+# Seed app generated data
+seed_app/shop.db
+seed_app/logs/
+seed_app/data/
