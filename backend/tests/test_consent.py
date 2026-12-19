@@ -1,8 +1,8 @@
 
 import pytest
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from backend.routes.consent import router as consent_router
 
 from backend.schemas.consent import (
     ConsentPurpose,
@@ -19,12 +19,19 @@ from backend.services.consent_service import (
     InvalidConsentFieldsError,
 )
 
+from backend.routes.consent import router as consent_router
+from backend.routes.marketing import router as marketing_router
+
+
+# =========================================================
+# IN-MEMORY REPOSITORY FOR TESTING
+# =========================================================
 
 class InMemoryConsentRepository:
     """
     Temporary repository used only for tests.
 
-    It does not connect to or modify shop.db.
+    It does not connect to or modify the real shop.db.
     """
 
     def __init__(self):
@@ -51,6 +58,10 @@ class InMemoryConsentRepository:
         self.events.append(event)
 
 
+# =========================================================
+# PYTEST FIXTURES
+# =========================================================
+
 @pytest.fixture
 def repository():
     return InMemoryConsentRepository()
@@ -58,8 +69,8 @@ def repository():
 
 @pytest.fixture
 def service(repository):
-    # Test-only mapping. Final purpose/field mappings
-    # must be agreed with the project team.
+    # Test-only field mapping.
+    # Final purpose mappings must be approved by the team.
     purpose_fields = {
         ConsentPurpose.MARKETING_SMS: ("phone",)
     }
@@ -69,6 +80,10 @@ def service(repository):
         purpose_fields=purpose_fields,
     )
 
+
+# =========================================================
+# CONSENT SERVICE TESTS
+# =========================================================
 
 def test_grant_consent(service, repository):
     request = GrantConsentRequest(
@@ -220,14 +235,16 @@ def test_overview_returns_all_purpose_states(service):
 
     assert marketing_state.status == ConsentStatus.GRANTED
 
+
 # =========================================================
-# FASTAPI ROUTE TESTS
+# FASTAPI CONSENT ROUTE TESTS
 # =========================================================
 
 def create_test_client(service):
     app = FastAPI()
     app.state.consent_service = service
     app.include_router(consent_router)
+
     return TestClient(app)
 
 
@@ -329,3 +346,105 @@ def test_api_unconfigured_service_returns_503():
 
     assert response.status_code == 503
     assert response.json()["code"] == "CONSENT_SERVICE_UNAVAILABLE"
+
+
+# =========================================================
+# PROTECTED MARKETING ROUTE TESTS
+# =========================================================
+
+class FakeMarketingForwarder:
+    """
+    Fake forwarder used for testing.
+
+    It records calls but never sends actual marketing messages.
+    """
+
+    def __init__(self):
+        self.calls = []
+
+    def send(self, user_id: str):
+        self.calls.append(user_id)
+
+        return 200, {
+            "status": "forwarded",
+            "message": "Test marketing operation completed.",
+        }
+
+
+def create_marketing_client(service, forwarder):
+    app = FastAPI()
+
+    app.state.consent_service = service
+    app.state.marketing_forwarder = forwarder
+
+    app.include_router(marketing_router)
+
+    return TestClient(app)
+
+
+def test_marketing_without_consent_is_blocked(service):
+    forwarder = FakeMarketingForwarder()
+    client = create_marketing_client(service, forwarder)
+
+    response = client.post(
+        "/api/marketing/send/user_402"
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "NO_CONSENT_RECORD"
+
+    # The original seed application must not be contacted.
+    assert forwarder.calls == []
+
+
+def test_marketing_after_withdrawal_is_blocked(service):
+    forwarder = FakeMarketingForwarder()
+    client = create_marketing_client(service, forwarder)
+
+    service.grant(
+        GrantConsentRequest(
+            user_id="user_402",
+            purpose=ConsentPurpose.MARKETING_SMS,
+            fields=["phone"],
+        )
+    )
+
+    service.withdraw(
+        WithdrawConsentRequest(
+            user_id="user_402",
+            purpose=ConsentPurpose.MARKETING_SMS,
+        )
+    )
+
+    response = client.post(
+        "/api/marketing/send/user_402"
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "CONSENT_WITHDRAWN"
+
+    # Withdrawal must prevent forwarding.
+    assert forwarder.calls == []
+
+
+def test_marketing_with_granted_consent_is_allowed(service):
+    forwarder = FakeMarketingForwarder()
+    client = create_marketing_client(service, forwarder)
+
+    service.grant(
+        GrantConsentRequest(
+            user_id="user_402",
+            purpose=ConsentPurpose.MARKETING_SMS,
+            fields=["phone"],
+        )
+    )
+
+    response = client.post(
+        "/api/marketing/send/user_402"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "forwarded"
+
+    # Forwarding happens exactly once after consent is granted.
+    assert forwarder.calls == ["user_402"]
