@@ -1,39 +1,57 @@
+from datetime import datetime, timezone
 
-from log_parser import read_access_logs
-from detection_rules import analyse_logs
+import pytest
 
-log_path = "seed_app/logs/access.log"
+from backend.breach_detection.detection_rules import detect_suspicious_activity
 
-records = read_access_logs(log_path)
-findings = analyse_logs(records)
 
-print("\n===== HIGH RISK INCIDENTS =====")
+def _record(endpoint, rows):
+    return {
+        "staff_id": "staff_9",
+        "method": "GET",
+        "endpoint": endpoint,
+        "rows": rows,
+        "timestamp": datetime(2026, 12, 20, tzinfo=timezone.utc),
+        "event_id": "event-1",
+        "source_file": "access.log",
+        "line_number": 12,
+    }
 
-high_risk = [
-    item for item in findings
-    if item["risk_level"] == "HIGH"
-]
 
-if high_risk:
-    for item in high_risk:
-        print("\nStaff ID:", item["staff_id"])
-        print("Activity:", item["activity"])
-        print("Table:", item["table"])
-        print("Records:", item["records_accessed"])
-        print("Risk:", item["risk_level"])
-        print("Reason:", item["reason"])
-else:
-    print("No HIGH risk activity found.")
+@pytest.mark.parametrize(
+    ("rows", "expected_risk"),
+    [
+        (99, None),
+        (100, "MEDIUM"),
+        (499, "MEDIUM"),
+        (500, "HIGH"),
+    ],
+)
+def test_bulk_export_thresholds(rows, expected_risk):
+    findings = detect_suspicious_activity(
+        _record(f"/api/admin/export?table=users", rows)
+    )
 
-print("\n===== SUMMARY =====")
-print("Total log records:", len(records))
-print("Total findings:", len(findings))
-print("High risk:", sum(
-    1 for item in findings if item["risk_level"] == "HIGH"
-))
-print("Medium risk:", sum(
-    1 for item in findings if item["risk_level"] == "MEDIUM"
-))
-print("Low risk:", sum(
-    1 for item in findings if item["risk_level"] == "LOW"
-))
+    if expected_risk is None:
+        assert findings == []
+    else:
+        assert findings[0]["risk_level"] == expected_risk
+
+
+def test_unsupported_export_table_is_ignored():
+    findings = detect_suspicious_activity(
+        _record("/api/admin/export?table=credentials", 500)
+    )
+
+    assert findings == []
+
+
+def test_individual_user_access_is_low_risk_and_carries_evidence():
+    finding = detect_suspicious_activity(
+        _record("/api/users/123", 1)
+    )[0]
+
+    assert finding["risk_level"] == "LOW"
+    assert finding["evidence"]["event_id"] == "event-1"
+    assert finding["evidence"]["line_number"] == 12
+    assert finding["evidence"]["timestamp"].endswith("+00:00")

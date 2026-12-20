@@ -17,6 +17,7 @@ venv/
 
 # Generated breach reports
 backend/breach_detection/incident_report.json
+backend/breach_detection/incident_report.json.lock
 backend/breach_detection/alerts.json
 
 # Python generated files

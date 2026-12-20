@@ -1,44 +1,58 @@
 
 import sqlite3
+from pathlib import Path
 
 
-DATABASE_PATH = "seed_app/shop.db"
+# Resolve the database path independently of the terminal's working directory.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATABASE_PATH = PROJECT_ROOT / "seed_app" / "shop.db"
 
 
-# Fields classified as personal information
-PERSONAL_FIELDS = [
-    "name",
-    "email",
-    "phone",
-    "dob",
-    "city",
-    "pincode",
-    "address"
-]
+# Personal and potentially sensitive fields by table.
+EXPOSURE_FIELDS = {
+    "users": [
+        "name",
+        "email",
+        "phone",
+        "dob",
+        "city",
+        "pincode",
+        "address",
+    ],
+    "orders": [
+        "user_id",
+        "ship_address",
+        "ship_phone",
+    ],
+    "tickets": [
+        "user_id",
+        "subject",
+        "message",
+    ],
+}
 
 
 def map_exposure(table_name):
 
+    allowed_tables = {"users", "orders", "tickets"}
+
+    if table_name not in allowed_tables:
+        raise ValueError("Unsupported export table")
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
-    cursor = connection.cursor()
-
     try:
-        # Allow only approved tables
-        allowed_tables = {"users", "orders", "tickets"}
-
-        if table_name not in allowed_tables:
-            raise ValueError("Unsupported export table")
+        cursor = connection.cursor()
 
         cursor.execute(f"SELECT * FROM {table_name}")
-
         records = cursor.fetchall()
 
         columns = [column[0] for column in cursor.description]
 
         exposed_fields = [
-            field for field in PERSONAL_FIELDS
+            field
+            for field in EXPOSURE_FIELDS[table_name]
             if field in columns
         ]
 
@@ -48,18 +62,28 @@ def map_exposure(table_name):
 
             if table_name == "users":
                 user_id = record["id"]
-
             else:
-                user_id = record["user_id"] if "user_id" in columns else None
+                user_id = record["user_id"]
 
             if user_id is not None:
                 affected_users.append(user_id)
 
+        unique_user_ids = sorted(set(affected_users))
+
         return {
             "table": table_name,
-            "affected_count": len(set(affected_users)),
-            "affected_user_ids": sorted(set(affected_users)),
-            "exposed_fields": exposed_fields
+            "affected_count": len(unique_user_ids),
+            "affected_user_ids": unique_user_ids,
+            "exposed_fields": exposed_fields,
+            "exposure_scope": "ENTIRE_TABLE",
+            "scope_note": (
+                "The seed application exports the entire selected table. "
+                "The count and listed IDs describe potential table-level "
+                "exposure only; the logs contain no export manifest and do "
+                "not verify individual rows or fields accessed. Ticket "
+                "messages are potentially sensitive free text; their content "
+                "was not assessed."
+            ),
         }
 
     finally:
@@ -68,19 +92,21 @@ def map_exposure(table_name):
 
 if __name__ == "__main__":
 
-    result = map_exposure("users")
+    for table in ["users", "orders", "tickets"]:
 
-    print("\n===== DATA EXPOSURE ANALYSIS =====")
+        result = map_exposure(table)
 
-    print("Exported table:", result["table"])
-    print("Affected users:", result["affected_count"])
+        print("\n===== DATA EXPOSURE ANALYSIS =====")
+        print("Exported table:", result["table"])
+        print("Affected users:", result["affected_count"])
+        print("Exposure scope:", result["exposure_scope"])
 
-    print("\nExposed fields:")
+        print("\nPotentially exposed fields:")
 
-    for field in result["exposed_fields"]:
-        print("-", field)
+        for field in result["exposed_fields"]:
+            print("-", field)
 
-    print("\nFirst 10 affected user IDs:")
+        print("\nFirst 10 affected user IDs:")
 
-    for user_id in result["affected_user_ids"][:10]:
-        print(user_id)
+        for user_id in result["affected_user_ids"][:10]:
+            print(user_id)
