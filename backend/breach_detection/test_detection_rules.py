@@ -1,39 +1,91 @@
 
-from log_parser import read_access_logs
-from detection_rules import analyse_logs
+from backend.breach_detection.detection_rules import (
+    detect_suspicious_activity,
+    analyse_logs,
+)
 
-log_path = "seed_app/logs/access.log"
 
-records = read_access_logs(log_path)
-findings = analyse_logs(records)
+def test_high_risk_bulk_export():
+    record = {
+        "staff_id": "staff_1",
+        "endpoint": "/api/admin/export?table=users",
+        "rows": 600,
+    }
 
-print("\n===== HIGH RISK INCIDENTS =====")
+    findings = detect_suspicious_activity(record)
 
-high_risk = [
-    item for item in findings
-    if item["risk_level"] == "HIGH"
-]
+    assert len(findings) == 1
+    assert findings[0]["risk_level"] == "HIGH"
+    assert findings[0]["activity"] == "Large bulk data export"
+    assert findings[0]["records_accessed"] == 600
+    assert findings[0]["table"] == "users"
 
-if high_risk:
-    for item in high_risk:
-        print("\nStaff ID:", item["staff_id"])
-        print("Activity:", item["activity"])
-        print("Table:", item["table"])
-        print("Records:", item["records_accessed"])
-        print("Risk:", item["risk_level"])
-        print("Reason:", item["reason"])
-else:
-    print("No HIGH risk activity found.")
 
-print("\n===== SUMMARY =====")
-print("Total log records:", len(records))
-print("Total findings:", len(findings))
-print("High risk:", sum(
-    1 for item in findings if item["risk_level"] == "HIGH"
-))
-print("Medium risk:", sum(
-    1 for item in findings if item["risk_level"] == "MEDIUM"
-))
-print("Low risk:", sum(
-    1 for item in findings if item["risk_level"] == "LOW"
-))
+def test_medium_risk_bulk_export():
+    record = {
+        "staff_id": "staff_2",
+        "endpoint": "/api/admin/export?table=orders",
+        "rows": 150,
+    }
+
+    findings = detect_suspicious_activity(record)
+
+    assert len(findings) == 1
+    assert findings[0]["risk_level"] == "MEDIUM"
+    assert findings[0]["table"] == "orders"
+
+
+def test_low_risk_individual_user_access():
+    record = {
+        "staff_id": "staff_3",
+        "endpoint": "/api/users/user_402",
+        "rows": 1,
+    }
+
+    findings = detect_suspicious_activity(record)
+
+    assert len(findings) == 1
+    assert findings[0]["risk_level"] == "LOW"
+    assert findings[0]["table"] == "users"
+
+
+def test_unrelated_endpoint_has_no_findings():
+    record = {
+        "staff_id": "staff_4",
+        "endpoint": "/api/orders/user_402",
+        "rows": 5,
+    }
+
+    findings = detect_suspicious_activity(record)
+
+    assert findings == []
+
+
+def test_analyse_logs_combines_findings():
+    records = [
+        {
+            "staff_id": "staff_1",
+            "endpoint": "/api/admin/export?table=users",
+            "rows": 600,
+        },
+        {
+            "staff_id": "staff_2",
+            "endpoint": "/api/users/user_402",
+            "rows": 1,
+        },
+        {
+            "staff_id": "staff_3",
+            "endpoint": "/api/orders/user_402",
+            "rows": 5,
+        },
+    ]
+
+    findings = analyse_logs(records)
+
+    assert len(findings) == 2
+
+    risk_levels = [
+        item["risk_level"] for item in findings
+    ]
+
+    assert risk_levels == ["HIGH", "LOW"]
