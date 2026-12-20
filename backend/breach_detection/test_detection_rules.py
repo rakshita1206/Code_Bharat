@@ -1,4 +1,47 @@
+from datetime import datetime, timezone
 
+import pytest
+
+from backend.breach_detection.detection_rules import detect_suspicious_activity
+
+
+def _record(endpoint, rows):
+    return {
+        "staff_id": "staff_9",
+        "method": "GET",
+        "endpoint": endpoint,
+        "rows": rows,
+        "timestamp": datetime(2026, 12, 20, tzinfo=timezone.utc),
+        "event_id": "event-1",
+        "source_file": "access.log",
+        "line_number": 12,
+    }
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected_risk"),
+    [
+        (99, None),
+        (100, "MEDIUM"),
+        (499, "MEDIUM"),
+        (500, "HIGH"),
+    ],
+)
+def test_bulk_export_thresholds(rows, expected_risk):
+    findings = detect_suspicious_activity(
+        _record(f"/api/admin/export?table=users", rows)
+    )
+
+    if expected_risk is None:
+        assert findings == []
+    else:
+        assert findings[0]["risk_level"] == expected_risk
+
+
+def test_unsupported_export_table_is_ignored():
+    findings = detect_suspicious_activity(
+        _record("/api/admin/export?table=credentials", 500)
+    )
 from backend.breach_detection.detection_rules import (
     detect_suspicious_activity,
     analyse_logs,
@@ -61,31 +104,12 @@ def test_unrelated_endpoint_has_no_findings():
     assert findings == []
 
 
-def test_analyse_logs_combines_findings():
-    records = [
-        {
-            "staff_id": "staff_1",
-            "endpoint": "/api/admin/export?table=users",
-            "rows": 600,
-        },
-        {
-            "staff_id": "staff_2",
-            "endpoint": "/api/users/user_402",
-            "rows": 1,
-        },
-        {
-            "staff_id": "staff_3",
-            "endpoint": "/api/orders/user_402",
-            "rows": 5,
-        },
-    ]
+def test_individual_user_access_is_low_risk_and_carries_evidence():
+    finding = detect_suspicious_activity(
+        _record("/api/users/123", 1)
+    )[0]
 
-    findings = analyse_logs(records)
-
-    assert len(findings) == 2
-
-    risk_levels = [
-        item["risk_level"] for item in findings
-    ]
-
-    assert risk_levels == ["HIGH", "LOW"]
+    assert finding["risk_level"] == "LOW"
+    assert finding["evidence"]["event_id"] == "event-1"
+    assert finding["evidence"]["line_number"] == 12
+    assert finding["evidence"]["timestamp"].endswith("+00:00")

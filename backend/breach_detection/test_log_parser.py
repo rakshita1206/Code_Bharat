@@ -1,53 +1,73 @@
 
-from datetime import datetime
+from datetime import timezone
+
+import pytest
 
 from backend.breach_detection.log_parser import (
     parse_log_line,
     read_access_logs,
+    scan_access_logs,
 )
 
 
-def test_parse_valid_access_log():
-    line = (
-        "2026-12-20 10:15:30 "
-        "admin=staff_1 "
-        "GET /api/admin/export?table=users "
-        "rows=600"
+VALID_LINE = (
+    "2026-12-20 02:26:33 admin=staff_9 GET "
+    "/api/admin/export?table=users rows=500"
+)
+
+
+def test_parse_log_line_includes_stable_evidence_and_utc_timestamp(tmp_path):
+    source_file = tmp_path / "access.log"
+
+    record = parse_log_line(
+        VALID_LINE,
+        line_number=4,
+        source_file=source_file,
+    )
+    repeated = parse_log_line(
+        VALID_LINE,
+        line_number=4,
+        source_file=source_file,
     )
 
-    record = parse_log_line(line)
-
-    assert record is not None
-    assert record["staff_id"] == "staff_1"
-    assert record["method"] == "GET"
-    assert record["rows"] == 600
-    assert record["timestamp"] == datetime(
-        2026, 12, 20, 10, 15, 30
+    assert record["timestamp"].tzinfo == timezone.utc
+    assert record["event_id"] == repeated["event_id"]
+    assert record["source_file"] == str(source_file)
+    assert record["line_number"] == 4
+    assert (
+        parse_log_line(VALID_LINE, line_number=5)["event_id"]
+        != record["event_id"]
     )
 
 
-def test_invalid_log_line_returns_none():
-    line = "This is not a valid access log."
+@pytest.mark.parametrize(
+    "line",
+    [
+        "2026-02-30 02:26:33 admin=staff_9 GET /api/users/1 rows=1",
+        "2026-12-20 02:26:33 admin=staff_9 GET /api/users/1",
+        "not a valid access log",
+    ],
+)
+def test_parse_log_line_rejects_malformed_entries(line):
+    assert parse_log_line(line) is None
 
-    record = parse_log_line(line)
 
-    assert record is None
-
-
-def test_read_access_logs_from_file(tmp_path):
+def test_scan_counts_nonblank_malformed_lines_and_preserves_list_api(tmp_path):
     log_file = tmp_path / "access.log"
-
     log_file.write_text(
-        "2026-12-20 10:15:30 admin=staff_1 "
-        "GET /api/admin/export?table=users rows=600\n"
-        "Invalid log entry\n"
-        "2026-12-20 10:20:30 admin=staff_2 "
-        "GET /api/users/user_402 rows=1\n",
+        f"\n{VALID_LINE}\nmalformed\n"
+        "2026-02-30 02:26:33 admin=staff_9 GET /api/users/1 rows=1\n",
         encoding="utf-8",
     )
 
-    records = read_access_logs(str(log_file))
+    result = scan_access_logs(log_file)
 
-    assert len(records) == 2
-    assert records[0]["staff_id"] == "staff_1"
-    assert records[1]["staff_id"] == "staff_2"
+    assert len(result.records) == 1
+    assert result.malformed_lines == 2
+    assert result.source_file == log_file.resolve()
+    assert read_access_logs(log_file) == result.records
+
+
+def test_read_access_logs_surfaces_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        read_access_logs(tmp_path / "missing.log")
