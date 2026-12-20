@@ -1,4 +1,5 @@
 
+# Python cache files
 # Node.js / Frontend
 node_modules/
 dist/
@@ -8,22 +9,38 @@ __pycache__/
 *.py[cod]
 
 # Virtual environments
-venv/
 .venv/
+venv/
 
-# Environment secrets
+# Node dependencies
+node_modules/
+
+# Environment files and secrets
 .env
-.env.local
+.env.*
+!.env.example
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build files
+dist/
+build/
+
+# Temporary files
+*.tmp
 
 # Generated breach reports
 backend/breach_detection/incident_report.json
 backend/breach_detection/incident_report.json.lock
 backend/breach_detection/alerts.json
 
-# Python generated files
+# Log files
 *.log
 
-# Seed app generated data
+# Generated seed application data
 seed_app/shop.db
 seed_app/logs/
 seed_app/data/
