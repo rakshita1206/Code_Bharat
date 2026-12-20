@@ -188,6 +188,22 @@ def get_erasure_request(request_id: str) -> dict[str, Any]:
         connection.close()
 
 
+def get_erasure_summary() -> dict[str, Any]:
+    """Return aggregate workflow counts without exposing request identities."""
+    connection = _request_connection()
+    try:
+        rows = connection.execute(
+            "SELECT status, COUNT(*) AS count FROM erasure_requests GROUP BY status"
+        ).fetchall()
+        by_status = {row["status"]: row["count"] for row in rows}
+        return {
+            "total_requests": sum(by_status.values()),
+            "by_status": by_status,
+        }
+    finally:
+        connection.close()
+
+
 def preview_erasure_request(request_id: str) -> dict[str, Any]:
     """Build a non-mutating inventory and attach current retention decisions."""
     connection = _request_connection()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Mapping, Protocol, Sequence
+from typing import Any, Mapping, Protocol, Sequence
 from uuid import uuid4
 
 from backend.schemas.consent import (
@@ -80,8 +80,7 @@ class ConsentRepository(Protocol):
     """
     Persistence interface.
 
-    The SQLAlchemy implementation will use the team's shared
-    database session and agreed consent models.
+    The SQLAlchemy implementation uses the team's shared engine.
     """
 
     def user_exists(self, user_id: str) -> bool:
@@ -103,6 +102,12 @@ class ConsentRepository(Protocol):
         Save current consent and append its audit event
         in the same database transaction.
         """
+        ...
+
+    def get_audit_history(self, user_id: str) -> list[dict[str, Any]]:
+        ...
+
+    def verify_audit_chain(self) -> bool:
         ...
 
 
@@ -405,3 +410,11 @@ class ConsentService:
             reason_code=reason_code,
             checked_at=utc_now(),
         )
+
+    def get_audit_history(self, user_id: str) -> list[dict[str, Any]]:
+        """Return persisted consent audit events for one user."""
+        return self.repository.get_audit_history(user_id)
+
+    def verify_audit_chain(self) -> bool:
+        """Verify the persisted consent audit hash chain."""
+        return self.repository.verify_audit_chain()

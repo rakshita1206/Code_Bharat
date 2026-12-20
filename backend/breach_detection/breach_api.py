@@ -1,156 +1,130 @@
+"""HTTP endpoints for breach detection and incident review."""
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from pathlib import Path
 import json
+from pathlib import Path
+from typing import Any
 
-app = FastAPI(title="Breach Detection API")
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
-# File paths
-BASE_DIR = Path(__file__).resolve().parent
-REPORT_FILE = BASE_DIR / "incident_report.json"
-ALERT_FILE = BASE_DIR / "alerts.json"
-
-# Allowed incident statuses
-VALID_STATUSES = ["OPEN", "INVESTIGATING", "RESOLVED"]
+from .incident_report import (
+    IncidentReportError,
+    REPORT_FILE,
+    save_incident_report,
+)
 
 
-# Request model for status updates
+router = APIRouter(prefix="/api/breach", tags=["Breach Detection"])
+VALID_STATUSES = {"OPEN", "INVESTIGATING", "RESOLVED"}
+
+
 class StatusUpdate(BaseModel):
-    status: str
+    model_config = ConfigDict(extra="forbid")
+
+    status: str = Field(min_length=1, max_length=32)
+    reason: str | None = Field(default=None, max_length=500)
 
 
-# Read JSON files
-def read_json_file(file_path):
-    if not file_path.exists():
-        return None
+def _read_report() -> dict[str, Any]:
+    report_file = Path(REPORT_FILE)
+    if not report_file.is_file():
+        try:
+            return save_incident_report()
+        except (FileNotFoundError, OSError) as error:
+            raise HTTPException(
+                status_code=503,
+                detail="Breach input data is unavailable.",
+            ) from error
+        except IncidentReportError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from error
 
-    with open(file_path, "r", encoding="utf-8") as file:
-        return json.load(file)
-
-
-# API Home
-@app.get("/")
-def home():
-    return {
-        "message": "Breach Detection API is running"
-    }
-
-
-# Get all incidents
-@app.get("/api/breach/incidents")
-def get_incidents():
-    report = read_json_file(REPORT_FILE)
-
-    if report is None:
+    try:
+        with report_file.open("r", encoding="utf-8") as file:
+            report = json.load(file)
+    except (OSError, json.JSONDecodeError) as error:
         raise HTTPException(
-            status_code=404,
-            detail="Incident report not found"
-        )
+            status_code=500,
+            detail="Incident report could not be read.",
+        ) from error
 
+    if not isinstance(report, dict) or not isinstance(report.get("incidents"), list):
+        raise HTTPException(
+            status_code=500,
+            detail="Incident report has an invalid format.",
+        )
     return report
 
 
-# Get all security alerts
-@app.get("/api/breach/alerts")
-def get_alerts():
-    alerts = read_json_file(ALERT_FILE)
-
-    if alerts is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Alert file not found"
-        )
-
-    return {
-        "total_alerts": len(alerts),
-        "alerts": alerts
-    }
+@router.get("/incidents")
+def get_incidents() -> dict[str, Any]:
+    return _read_report()
 
 
-# Get incident dashboard summary
-@app.get("/api/breach/summary")
-def get_summary():
-    report = read_json_file(REPORT_FILE)
+@router.get("/alerts")
+def get_alerts() -> dict[str, Any]:
+    incidents = _read_report()["incidents"]
+    alerts = [
+        {
+            "incident_id": incident["incident_id"],
+            "staff_id": incident.get("staff_id"),
+            "activity": incident.get("activity"),
+            "risk_level": incident.get("risk_level"),
+            "affected_users": incident.get("affected_count", 0),
+            "status": incident.get("status", "OPEN"),
+        }
+        for incident in incidents
+        if incident.get("risk_level") == "HIGH"
+    ]
+    return {"total_alerts": len(alerts), "alerts": alerts}
 
-    if report is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Incident report not found"
-        )
 
-    incidents = report.get("incidents", [])
-
+@router.get("/summary")
+def get_summary() -> dict[str, int]:
+    incidents = _read_report()["incidents"]
     return {
         "total_incidents": len(incidents),
-
         "high_risk": sum(
-            1 for item in incidents
-            if item["risk_level"] == "HIGH"
+            incident.get("risk_level") == "HIGH" for incident in incidents
         ),
-
-        "open": sum(
-            1 for item in incidents
-            if item["status"] == "OPEN"
-        ),
-
+        "open": sum(incident.get("status", "OPEN") == "OPEN" for incident in incidents),
         "investigating": sum(
-            1 for item in incidents
-            if item["status"] == "INVESTIGATING"
+            incident.get("status") == "INVESTIGATING" for incident in incidents
         ),
-
         "resolved": sum(
-            1 for item in incidents
-            if item["status"] == "RESOLVED"
-        )
+            incident.get("status") == "RESOLVED" for incident in incidents
+        ),
     }
 
 
-# Update incident status
-@app.put("/api/breach/incidents/{staff_id}/status")
-def update_incident_status_api(
-    staff_id: str,
-    update: StatusUpdate
-):
-    new_status = update.status.upper()
+@router.post("/scan")
+def scan_incidents() -> dict[str, Any]:
+    try:
+        return save_incident_report()
+    except (FileNotFoundError, OSError) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Breach input data is unavailable.",
+        ) from error
+    except IncidentReportError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from error
 
-    # Validate status
+
+@router.put("/incidents/{incident_id}/status")
+def update_incident_status_api(
+    incident_id: str,
+    update: StatusUpdate,
+) -> dict[str, str]:
+    new_status = update.status.strip().upper()
     if new_status not in VALID_STATUSES:
         raise HTTPException(
             status_code=400,
-            detail="Invalid incident status. Choose OPEN, INVESTIGATING or RESOLVED."
+            detail="Status must be OPEN, INVESTIGATING or RESOLVED.",
         )
-
-    report = read_json_file(REPORT_FILE)
-
-    if report is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Incident report not found"
-        )
-
-    # Find and update incident
-    for incident in report["incidents"]:
-
-        if incident["staff_id"] == staff_id:
-
-            incident["status"] = new_status
-
-            # Save updated report
-            with open(
-                REPORT_FILE,
-                "w",
-                encoding="utf-8"
-            ) as file:
-                json.dump(report, file, indent=4)
-
-            return {
-                "message": "Incident status updated successfully",
-                "staff_id": staff_id,
-                "status": new_status
-            }
 
     raise HTTPException(
-        status_code=404,
-        detail="Incident not found"
+        status_code=503,
+        detail=(
+            f"Incident {incident_id}: status updates are disabled until the "
+            "existing authentication dependency and authorized role are provided."
+        ),
     )

@@ -1,11 +1,10 @@
 
 import sqlite3
-from pathlib import Path
+
+from backend.config import DB_PATH
 
 
-# Resolve the database path independently of the terminal's working directory.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATABASE_PATH = PROJECT_ROOT / "seed_app" / "shop.db"
+DATABASE_PATH = DB_PATH
 
 
 # Personal and potentially sensitive fields by table.

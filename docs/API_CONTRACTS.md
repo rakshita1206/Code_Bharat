@@ -209,7 +209,37 @@ The backend must enforce this rule even when requests bypass the frontend.
 
 ## 11. Current implementation status
 
-Implemented and tested:
+The shared API application is `backend.main:app`. It registers Consent,
+Erasure, Breach, Marketing, and dashboard routes. Consent, erasure, and breach
+use the database/data paths from `backend.config`; the SQLAlchemy engine and
+request session are defined in `backend.database`.
+
+On a fresh checkout, generate the synthetic test dataset once:
+
+```powershell
+.\.venv\Scripts\python.exe test_seed_app\seed.py
+```
+
+Then run the three local services from the project root:
+
+```powershell
+.\.venv\Scripts\python.exe test_seed_app\app.py
+.\.venv\Scripts\uvicorn.exe backend.main:app --reload --port 8001
+```
+
+In another terminal:
+
+```powershell
+Set-Location frontend
+npm run dev
+```
+
+The frontend API defaults to `http://127.0.0.1:8001`; override it with
+`VITE_API_BASE_URL`. The API allows the Vite origins
+`http://localhost:5173` and `http://127.0.0.1:5173` by default. Configure
+additional comma-separated origins with `CODEBHARAT_CORS_ORIGINS`.
+
+Implemented:
 
 - Consent request and response schemas.
 - Consent service logic.
@@ -218,18 +248,19 @@ Implemented and tested:
 - Consent record storage logic.
 - Append-only audit event insertion.
 - SHA-256 hash-chain verification.
-- In-memory and disposable seed-database tests.
+- Shared FastAPI application, database engine/session, and router registration.
+- Live frontend calls for the dashboard, consent, erasure preview, breach
+  reports, and consent audit history.
 
-Verified test result: 21 tests passed.
+Incident status mutation returns HTTP 503 until the existing authentication
+dependency, identity field, and authorized role are available. No replacement
+authentication system is created. Erasure remains preview-only pending an
+approved retention policy and reviewed executor.
 
-Remaining integration tasks:
-
-- Connect to the team's shared SQLAlchemy engine.
-- Finalise approved purpose-to-field mappings.
-- Register the consent service in the shared FastAPI application.
-- Create consent tables in the original `shop.db`.
-- Protect the real seed marketing operation.
-- Complete an end-to-end marketing grant and withdrawal test.
+The shared app creates only the consent tables in the configured data
+database. The default `CODEBHARAT_DATA_ROOT` is `test_seed_app`, not the
+original `seed_app`. This project is a technical privacy-governance prototype,
+not a legal compliance certification.
 
 This project is a technical privacy-governance prototype, not a legal compliance certification.
 ```

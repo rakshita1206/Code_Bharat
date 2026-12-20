@@ -1,229 +1,196 @@
-
 import { useState } from 'react';
-import {
-  Search,
-  Database,
-  FileCheck,
-  Trash2,
-  Clock,
-  Info
-} from 'lucide-react';
+import type { FormEvent } from 'react';
+import { Search, Database, Clock, Info } from 'lucide-react';
 
-interface StorageLayer {
-  name: string;
-  description: string;
+import api, { getErrorMessage } from '../lib/api';
+
+interface ErasureLocation {
+  location: string;
+  record_type: string;
+  records_found: number;
+  retention_decision: string;
+  retention_reason: string;
+}
+
+interface ErasurePreview {
+  generated_at: string;
+  policy_status: string;
+  execution_allowed: boolean;
+  locations: ErasureLocation[];
+  failures: Array<{ location: string; error: string }>;
+}
+
+interface ErasureRequest {
+  request_id: string;
+  user_id: string | null;
   status: string;
+  preview?: ErasurePreview | null;
 }
 
 export default function Erasure() {
   const [userId, setUserId] = useState('user_402');
-  const [searched, setSearched] = useState(false);
-  const [requestSubmitted, setRequestSubmitted] = useState(false);
+  const [reason, setReason] = useState('User erasure request');
+  const [request, setRequest] = useState<ErasureRequest | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const [storageLayers] = useState<StorageLayer[]>([
-    {
-      name: 'Primary Database',
-      description: 'User profile and account records',
-      status: 'Pending'
-    },
-    {
-      name: 'Secondary Storage',
-      description: 'Application activity and stored records',
-      status: 'Pending'
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const normalizedId = userId.trim();
+    if (!normalizedId) {
+      setError('Enter a user ID.');
+      return;
     }
-  ]);
 
-  const handleSearch = () => {
-    setSearched(userId.trim().length > 0);
-    setRequestSubmitted(false);
-  };
-
-  const handleErasureRequest = () => {
-    setRequestSubmitted(true);
+    setLoading(true);
+    setError('');
+    setRequest(null);
+    try {
+      const created = await api.post<ErasureRequest>('/erasure/requests', {
+        user_id: normalizedId,
+        requested_by: 'frontend-client',
+        reason,
+      });
+      setRequest(created.data);
+      const preview = await api.post<{
+        request_id: string;
+        status: string;
+        preview: ErasurePreview;
+      }>(`/erasure/requests/${encodeURIComponent(created.data.request_id)}/preview`);
+      setRequest({
+        ...created.data,
+        status: preview.data.status,
+        preview: preview.data.preview,
+      });
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="space-y-8">
-
-      {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold text-slate-800">
-          Data Erasure Management
-        </h1>
-
-        <p className="text-slate-500 mt-2">
-          Locate user data and manage erasure requests.
+        <h1 className="text-3xl font-bold text-slate-800">Data Erasure Management</h1>
+        <p className="mt-2 text-slate-500">
+          Create a tracked request and inspect the non-mutating storage preview.
         </p>
       </div>
 
-      {/* Preview Notice */}
-      <div className="flex gap-3 bg-blue-50 border border-blue-200 rounded-xl p-4">
-        <Info className="text-blue-600 shrink-0" size={20} />
-
-        <p className="text-sm text-blue-800">
-          Preview mode: This page uses sample data.
-          No real database records are searched or deleted.
-          Backend integration is pending.
+      <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <Info className="shrink-0 text-amber-600" size={20} />
+        <p className="text-sm text-amber-800">
+          This workflow is preview-only. No customer data is deleted; retention
+          policy approval and a reviewed executor are not configured.
         </p>
       </div>
 
-      {/* Search Section */}
-      <div className="bg-white border rounded-xl p-6 shadow-sm">
-
-        <h2 className="text-lg font-semibold text-slate-800 mb-4">
-          Find User Data
-        </h2>
-
-        <label className="block text-sm text-slate-600 mb-2">
-          User ID
-        </label>
-
-        <div className="flex flex-col sm:flex-row gap-3">
-
-          <input
-            type="text"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            placeholder="Enter user ID"
-            className="flex-1 border border-slate-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500"
-          />
-
-          <button
-            onClick={handleSearch}
-            className="flex items-center justify-center gap-2 bg-cyan-600 text-white px-6 py-3 rounded-lg hover:bg-cyan-700"
-          >
-            <Search size={18} />
-            Search User
-          </button>
-
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
         </div>
+      )}
 
-        {searched && (
-          <div className="mt-5 p-4 bg-slate-50 border rounded-lg">
-            <p className="text-sm text-slate-500">
-              Sample user record
-            </p>
+      <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-slate-800">Create request and preview</h2>
+        <label className="block text-sm font-medium text-slate-700">
+          User ID
+          <input
+            value={userId}
+            onChange={(event) => setUserId(event.target.value)}
+            className="mt-2 block w-full rounded-lg border border-slate-300 px-4 py-3"
+            placeholder="Enter user ID"
+          />
+        </label>
+        <label className="block text-sm font-medium text-slate-700">
+          Reason
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={500}
+            className="mt-2 block w-full rounded-lg border border-slate-300 px-4 py-3"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={loading}
+          className="flex items-center justify-center gap-2 rounded-lg bg-cyan-600 px-6 py-3 text-white hover:bg-cyan-700 disabled:opacity-60"
+        >
+          <Search size={18} />
+          {loading ? 'Creating preview…' : 'Create request and preview'}
+        </button>
+      </form>
 
-            <p className="font-semibold text-slate-800 mt-1">
-              {userId}
-            </p>
-
-            <p className="text-sm text-slate-500 mt-1">
-              Demonstration record only.
-            </p>
-          </div>
-        )}
-
-      </div>
-
-      {/* Storage Layers */}
-      {searched && (
+      {request && (
         <>
-          <div className="bg-white border rounded-xl p-6 shadow-sm">
-
-            <h2 className="text-lg font-semibold text-slate-800 mb-5">
-              Data Storage Mapping
-            </h2>
-
-            <div className="space-y-4">
-
-              {storageLayers.map((layer) => (
-                <div
-                  key={layer.name}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border rounded-lg p-4"
-                >
-                  <div className="flex items-center gap-3">
-                    <Database className="text-cyan-600" size={24} />
-
-                    <div>
-                      <h3 className="font-medium text-slate-800">
-                        {layer.name}
-                      </h3>
-
-                      <p className="text-sm text-slate-500">
-                        {layer.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span className="text-sm text-amber-600 bg-amber-50 px-3 py-1 rounded-full">
-                    {layer.status}
-                  </span>
-
-                </div>
-              ))}
-
-            </div>
-
+          <div className="rounded-xl border bg-white p-6 shadow-sm">
+            <h2 className="text-lg font-semibold text-slate-800">Request status</h2>
+            <dl className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div>
+                <dt className="text-sm text-slate-500">Request ID</dt>
+                <dd className="mt-1 break-all font-mono text-sm">{request.request_id}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-slate-500">User</dt>
+                <dd className="mt-1 font-medium">{request.user_id}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-slate-500">Status</dt>
+                <dd className="mt-1 font-medium">{request.status}</dd>
+              </div>
+            </dl>
           </div>
 
-          {/* Request Erasure */}
-          <div className="bg-white border rounded-xl p-6 shadow-sm">
-
-            <div className="flex items-center gap-3 mb-4">
-              <Trash2 className="text-red-500" size={24} />
-
-              <h2 className="text-lg font-semibold text-slate-800">
-                Request Data Erasure
-              </h2>
-            </div>
-
-            <p className="text-sm text-slate-500 mb-5">
-              Submit a simulated erasure request for the selected user.
-            </p>
-
-            <button
-              onClick={handleErasureRequest}
-              disabled={requestSubmitted}
-              className="bg-red-600 text-white px-6 py-3 rounded-lg hover:bg-red-700 disabled:bg-slate-400"
-            >
-              {requestSubmitted
-                ? 'Demo Request Submitted'
-                : 'Submit Erasure Request'}
-            </button>
-
-            {requestSubmitted && (
-              <div className="mt-5 bg-green-50 border border-green-200 rounded-lg p-4">
-                <div className="flex items-center gap-2 text-green-700">
-                  <FileCheck size={20} />
-
-                  <span className="font-semibold">
-                    Demo request submitted successfully!
-                  </span>
-                </div>
-
-                <p className="text-sm text-green-700 mt-2">
-                  User ID: {userId}
-                </p>
-
-                <p className="text-sm text-green-700">
-                  Status: Awaiting backend processing.
+          <div className="rounded-xl border bg-white p-6 shadow-sm">
+            <div className="flex items-center gap-3">
+              <Database className="text-cyan-600" size={24} />
+              <div>
+                <h2 className="text-lg font-semibold text-slate-800">Storage preview</h2>
+                <p className="text-sm text-slate-500">
+                  Policy: {request.preview?.policy_status ?? 'Unavailable'} · Execution allowed:{' '}
+                  {request.preview?.execution_allowed ? 'yes' : 'no'}
                 </p>
               </div>
-            )}
-
-          </div>
-
-          {/* Retention Information */}
-          <div className="bg-white border rounded-xl p-6 shadow-sm">
-
-            <div className="flex items-center gap-3">
-              <Clock className="text-orange-500" size={24} />
-
-              <h2 className="text-lg font-semibold text-slate-800">
-                Retention Information
-              </h2>
             </div>
-
-            <p className="text-sm text-slate-500 mt-3">
-              Retention expiry dates and advance deletion notices
-              will be displayed here after backend integration.
-            </p>
-
+            {request.preview?.locations.length ? (
+              <div className="mt-5 space-y-3">
+                {request.preview.locations.map((location) => (
+                  <div
+                    key={`${location.location}-${location.record_type}`}
+                    className="flex flex-col justify-between gap-2 rounded-lg border p-4 sm:flex-row sm:items-center"
+                  >
+                    <div>
+                      <p className="font-medium text-slate-800">{location.location}</p>
+                      <p className="text-sm text-slate-500">
+                        {location.records_found} records · {location.record_type}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-amber-50 px-3 py-1 text-sm text-amber-700">
+                      {location.retention_decision}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-5 text-sm text-slate-500">No matching storage locations were found.</p>
+            )}
+            {request.preview?.failures.map((failure) => (
+              <p key={failure.location} className="mt-3 text-sm text-red-700">
+                {failure.location}: {failure.error}
+              </p>
+            ))}
           </div>
         </>
       )}
 
+      <div className="flex items-center gap-3 rounded-xl border bg-white p-6 shadow-sm">
+        <Clock className="text-orange-500" size={24} />
+        <p className="text-sm text-slate-600">
+          Retention decisions are shown for review; the API will not claim successful
+          erasure without approved policy and verification evidence.
+        </p>
+      </div>
     </div>
   );
 }

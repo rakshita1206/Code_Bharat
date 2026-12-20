@@ -13,11 +13,10 @@ override that decision. The request remains blocked and no erasure certificate
 is produced. This is intentional; do not enable deletion by changing rules
 without an approved policy and a reviewed executor.
 
-The repository has no shared FastAPI application entry point, frontend, or
-authentication provider. The router is importable, but `requested_by` and
-`authorized_by` are operator labels, not authenticated identities. Do not
-expose these endpoints in production until real authorization and audit access
-controls are provided.
+The shared FastAPI application is `backend.main:app`. The repository still has
+no authentication provider; `requested_by` and `authorized_by` are operator
+labels, not authenticated identities. Do not expose these endpoints in
+production until real authorization and audit access controls are provided.
 
 ## Architecture
 
@@ -40,7 +39,7 @@ policy and executor are reviewed.
 
 ## API contract
 
-Mount `backend.routes.erasure.router` into the team's FastAPI application:
+The shared application already registers `backend.routes.erasure.router`:
 
 ```python
 from backend.routes.erasure import router as erasure_router
@@ -137,9 +136,11 @@ From the repository root, with the project environment installed:
 .\.venv\Scripts\python.exe -m pytest backend\tests\test_erasure.py -q
 ```
 
-Run the API from the team's application entry point after mounting the router.
-This repository currently has no shared FastAPI `app` object, so there is no
-standalone command that can be documented without introducing a competing app.
+Run the API from the project root with:
+
+```powershell
+.\.venv\Scripts\uvicorn.exe backend.main:app --reload --port 8001
+```
 
 ## Integration requirements before merge
 

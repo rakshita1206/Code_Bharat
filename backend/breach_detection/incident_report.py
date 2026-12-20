@@ -4,11 +4,12 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from backend.config import DATA_ROOT, resolve_data_path
+
 from .breach_service import generate_breach_report_with_metadata
 
 
-BASE_DIR = Path(__file__).resolve().parent
-REPORT_FILE = BASE_DIR / "incident_report.json"
+REPORT_FILE = resolve_data_path(DATA_ROOT / "data" / "incident_report.json")
 VALID_STATUSES = {"OPEN", "INVESTIGATING", "RESOLVED"}
 
 
@@ -111,6 +112,7 @@ def _lock_report(report_file):
 
 
 def _write_report(report, report_file):
+    report_file.parent.mkdir(parents=True, exist_ok=True)
     temporary_file = report_file.with_suffix(".tmp")
 
     try:
@@ -125,6 +127,7 @@ def _write_report(report, report_file):
 
 
 def save_incident_report():
+    REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     with _lock_report(REPORT_FILE):
         existing_incidents = load_existing_incidents(REPORT_FILE)
         generated = generate_breach_report_with_metadata()

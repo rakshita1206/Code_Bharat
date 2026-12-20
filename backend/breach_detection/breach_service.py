@@ -3,16 +3,15 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from backend.config import LOG_PATH
+
 from .log_parser import scan_access_logs
 from .detection_rules import analyse_logs
 from .exposure_mapper import map_exposure
 
 
-# Project root directory
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
 # Access log file path
-LOG_FILE = PROJECT_ROOT / "seed_app" / "logs" / "access.log"
+LOG_FILE = LOG_PATH / "access.log"
 
 
 @dataclass(frozen=True)

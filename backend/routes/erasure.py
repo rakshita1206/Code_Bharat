@@ -14,12 +14,18 @@ from backend.services.erasure_service import (
     create_erasure_request,
     get_erasure_certificate,
     get_erasure_request,
+    get_erasure_summary,
     preview_erasure_request,
     verify_erasure_request,
 )
 
 
 router = APIRouter(prefix="/erasure", tags=["Data Erasure"])
+
+
+@router.get("/summary")
+def erasure_summary():
+    return get_erasure_summary()
 
 
 def _create_request(request: ErasureCreateRequest, idempotency_key: str | None):

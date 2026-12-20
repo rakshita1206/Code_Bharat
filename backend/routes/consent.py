@@ -30,13 +30,7 @@ router = APIRouter(
 # ---------------------------------------------------------
 
 def get_consent_service(request: Request) -> ConsentService | None:
-    """
-    Get the configured consent service from the FastAPI app.
-
-    Member 4 will connect the shared SQLAlchemy-backed
-    service through app.state.consent_service.
-    """
-
+    """Get the consent service configured by the shared FastAPI app."""
     return getattr(
         request.app.state,
         "consent_service",
@@ -69,6 +63,25 @@ def service_unavailable():
         "Consent service is not configured yet.",
         "CONSENT_SERVICE_UNAVAILABLE",
     )
+
+
+@router.get("/audit/verify")
+def verify_audit_chain(
+    service: ConsentService | None = Depends(get_consent_service),
+):
+    if service is None:
+        return service_unavailable()
+    return {"valid": service.verify_audit_chain()}
+
+
+@router.get("/audit/{user_id}")
+def get_audit_history(
+    user_id: str,
+    service: ConsentService | None = Depends(get_consent_service),
+):
+    if service is None:
+        return service_unavailable()
+    return {"user_id": user_id, "events": service.get_audit_history(user_id)}
 
 
 # ---------------------------------------------------------

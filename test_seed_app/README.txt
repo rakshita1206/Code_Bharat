@@ -1,6 +1,6 @@
 CodeBharat 2026 | PS 6 Seed App (synthetic data only)
 
-Run:   python3 seed.py   (only to rebuild the data; it is already built)
+Run:   python3 seed.py   (once on a fresh checkout, or to rebuild the synthetic data)
        python3 app.py    (http://localhost:8000)
 Needs: Python 3 only. No internet, no extra packages.
 

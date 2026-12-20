@@ -57,6 +57,16 @@ class InMemoryConsentRepository:
         self.records[(record.user_id, record.purpose)] = record
         self.events.append(event)
 
+    def get_audit_history(self, user_id: str) -> list[dict]:
+        return [
+            {"event_id": event.event_id, "user_id": event.user_id}
+            for event in self.events
+            if event.user_id == user_id
+        ]
+
+    def verify_audit_chain(self) -> bool:
+        return True
+
 
 # =========================================================
 # PYTEST FIXTURES
