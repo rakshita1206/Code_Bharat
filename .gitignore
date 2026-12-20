@@ -44,3 +44,8 @@ backend/breach_detection/alerts.json
 seed_app/shop.db
 seed_app/logs/
 seed_app/data/
+
+# Disposable Member 2 fixture outputs (rebuild with test_seed_app/seed.py)
+test_seed_app/shop.db
+test_seed_app/logs/
+test_seed_app/data/
